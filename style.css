@@ -1,3 +1,9 @@
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
 :root {
     --primary-color: #ff4757;
     --secondary-color: #2ed573;
@@ -81,15 +87,15 @@ canvas {
 
 h1 {
     font-family: var(--font-pixel);
-    font-size: 40px;
-    line-height: 1.5;
-    margin-bottom: 20px;
-    padding: 0 20px;
+    font-size: clamp(24px, 5vw, 40px);
+    /* Responsive font size */
+    line-height: 1.2;
+    margin: 0 0 20px 0;
+    padding: 10px;
     color: #fffa65;
-    text-shadow: 4px 4px 0 #ff4757;
-    animation: float 3s ease-in-out infinite;
-    max-width: 100%;
-    word-wrap: break-word;
+    text-shadow: 3px 3px 0 #ff4757;
+    max-width: 95%;
+    text-align: center;
 }
 
 p {

@@ -16,17 +16,25 @@ class InputHandler {
     constructor() {
         this.keys = new Set();
         window.addEventListener('keydown', e => {
-            if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) > -1) {
-                e.preventDefault(); // Prevent scrolling
+            // Support both Code (Physical) and Key (Logical)
+            if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD', 'KeyW', 'KeyS'].includes(e.code) || e.key === ' ') {
+                e.preventDefault();
             }
             this.keys.add(e.code);
+            this.keys.add(e.key); // Add both checks
+            // console.log('Key:', e.code, e.key); 
         });
         window.addEventListener('keyup', e => {
             this.keys.delete(e.code);
+            this.keys.delete(e.key);
         });
     }
 
     isDown(code) {
+        // Basic aliases for convenience
+        if (code === 'Space') return this.keys.has('Space') || this.keys.has(' ');
+        if (code === 'ArrowRight') return this.keys.has('ArrowRight') || this.keys.has('Right') || this.keys.has('KeyD');
+        if (code === 'ArrowLeft') return this.keys.has('ArrowLeft') || this.keys.has('Left') || this.keys.has('KeyA');
         return this.keys.has(code);
     }
 }
@@ -173,28 +181,36 @@ class Enemy extends Entity {
     constructor(x, y) {
         super(x, y, 32, 32, '#a55eea'); // Purple
         this.vx = -2;
-        this.patrolStart = x - 100;
-        this.patrolEnd = x + 100;
     }
 
-
-    update(blocks) {
+    update(blocks, enemies) {
         this.vy += GRAVITY;
 
         // Horizontal Movement & Collision
         this.x += this.vx;
         this.checkHorizontalCollisions(blocks);
 
+        // Enemy vs Enemy Collision
+        if (enemies) {
+            for (const other of enemies) {
+                if (other !== this && !other.markedForDeletion) {
+                    if (this.checkCollision(this.getBounds(), other.getBounds())) {
+                        // Simple bounce/turnaround
+                        if (this.vx > 0 && other.x > this.x) {
+                            this.vx *= -1;
+                            this.x -= 2; // Separate slightly
+                        } else if (this.vx < 0 && other.x < this.x) {
+                            this.vx *= -1;
+                            this.x += 2;
+                        }
+                    }
+                }
+            }
+        }
+
         // Vertical Movement & Collision
         this.y += this.vy;
         this.checkVerticalCollisions(blocks);
-
-        // Patrol Output Bounds (Simple turnaround)
-        if (this.x <= this.patrolStart && this.vx < 0) {
-            this.vx *= -1;
-        } else if (this.x >= this.patrolEnd && this.vx > 0) {
-            this.vx *= -1;
-        }
     }
 
     checkHorizontalCollisions(blocks) {
@@ -243,9 +259,83 @@ class Enemy extends Entity {
         ctx.fillStyle = 'white';
         ctx.fillRect(this.x - cameraX + 5, this.y + 8, 8, 8);
         ctx.fillRect(this.x - cameraX + 19, this.y + 8, 8, 8);
-        ctx.fillStyle = '#ff0000';
+        ctx.fillStyle = this.color === '#a55eea' ? '#ff0000' : 'blue';
         ctx.fillRect(this.x - cameraX + 7, this.y + 10, 4, 4);
         ctx.fillRect(this.x - cameraX + 21, this.y + 10, 4, 4);
+    }
+}
+
+class ShellEnemy extends Enemy {
+    constructor(x, y) {
+        super(x, y);
+        this.color = '#26de81'; // Greenish
+        this.isStunned = false;
+        this.stunTimer = 0;
+    }
+
+    update(blocks, enemies) {
+        this.vy += GRAVITY;
+
+        if (!this.isStunned) {
+            this.x += this.vx;
+            this.checkHorizontalCollisions(blocks);
+
+            // Enemy vs Enemy Collision
+            if (enemies) {
+                for (const other of enemies) {
+                    if (other !== this && !other.markedForDeletion) {
+                        if (this.checkCollision(this.getBounds(), other.getBounds())) {
+                            if (this.vx > 0 && other.x > this.x) {
+                                this.vx *= -1;
+                                this.x -= 2;
+                            } else if (this.vx < 0 && other.x < this.x) {
+                                this.vx *= -1;
+                                this.x += 2;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Stunned logic
+            this.stunTimer--;
+            if (this.stunTimer <= 0) {
+                this.isStunned = false;
+                this.vx = 2; // Wake up moving
+            }
+        }
+
+        this.y += this.vy;
+        this.checkVerticalCollisions(blocks);
+    }
+
+    hit() {
+        if (this.isStunned) {
+            // Kick? For now, just reset timer or kill?
+            // Request says "stops moving for a certain time".
+            // If already stopped, maybe kick it? Let's just reset timer for simplicity of "stops moving"
+            this.stunTimer = 300; // 5 seconds at 60fps
+        } else {
+            this.isStunned = true;
+            this.stunTimer = 300;
+        }
+        return false; // Do not delete
+    }
+
+    draw(ctx, cameraX) {
+        ctx.fillStyle = this.color;
+        if (this.isStunned) {
+            ctx.fillRect(this.x - cameraX, this.y + 10, this.width, this.height - 10); // Shell shape
+        } else {
+            ctx.fillRect(this.x - cameraX, this.y, this.width, this.height);
+            // Eyes
+            ctx.fillStyle = 'white';
+            ctx.fillRect(this.x - cameraX + 5, this.y + 8, 8, 8);
+            ctx.fillRect(this.x - cameraX + 19, this.y + 8, 8, 8);
+            ctx.fillStyle = 'black';
+            ctx.fillRect(this.x - cameraX + 7, this.y + 10, 4, 4);
+            ctx.fillRect(this.x - cameraX + 21, this.y + 10, 4, 4);
+        }
     }
 }
 
@@ -287,19 +377,18 @@ class Goal extends Entity {
 
 // --- Level Data ---
 const LEVEL_1 = [
-    "..................................................",
-    "..................................................",
-    "..................................................",
-    "..................................................",
-    "..................................................",
-    "..................................................",
-    ".....BBB..........................................",
-    ".........................EEE......................",
-    "...............BBB.......###......................",
-    ".P...........BB.............................G.....",
-    "GGGGGG.......GG.....GGG......GGGGGGGGGGGGGGGGGGGGG",
-    "GGGGGG.......GG.....GGG......GGGGGGGGGGGGGGGGGGGGG",
-    "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+    "....................................................................................................",
+    "....................................................................................................",
+    "....................................................................................................",
+    "....................................................................................................",
+    "..........................................BBB.......BBB.............................................",
+    ".................................................................................BBB................",
+    ".....BBB.................EEE...........................................###...............BBB........",
+    "...............BBB.......###.....S.............BBB.......###.....E......E.......S.......BBB...E....B",
+    ".P...........BB.......E...................S...........E.............E.......E......S..B.....E...E..B",
+    "GGGGGG.......GG.....GGG......GGGGGGGGGG.......GG.........GGGGGG.............GGGGGGGGGGGGGGGGGGGGGGGG",
+    "GGGGGG.......GG.....GGG......GGGGGGGGGG.......GG.........GGGGGG.............GGGGGGGGGGGGGGGGGGGGGGGG",
+    "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG...GGGGGGGGGGGGGGGGGGGGGG...GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
 ];
 
 // --- Game Engine ---
@@ -325,20 +414,27 @@ class Game {
         this.finalScoreEl = document.getElementById('final-score');
 
         // Allow clicking to start
-        this.screens.start.addEventListener('click', () => {
+        const startAction = (e) => {
+            if (e.type === 'touchstart') e.preventDefault();
             if (this.state === 'START') this.start();
-        });
+            else if (this.state === 'GAMEOVER' || this.state === 'VICTORY') this.start();
+        };
 
-        // Restart on click for gameover/victory
-        this.screens.gameover.addEventListener('click', () => {
-            if (this.state === 'GAMEOVER') this.start();
-        });
-        this.screens.victory.addEventListener('click', () => {
-            if (this.state === 'VICTORY') this.start();
-        });
+        this.screens.start.addEventListener('click', startAction);
+        this.screens.start.addEventListener('touchstart', startAction, { passive: false });
+
+        this.screens.gameover.addEventListener('click', startAction);
+        this.screens.gameover.addEventListener('touchstart', startAction, { passive: false });
+
+        this.screens.victory.addEventListener('click', startAction);
+        this.screens.victory.addEventListener('touchstart', startAction, { passive: false });
 
         this.init();
-        window.requestAnimationFrame(() => this.loop());
+        try {
+            window.requestAnimationFrame(() => this.loop());
+        } catch (e) {
+            console.error("Game loop failed to start:", e);
+        }
     }
 
     init() {
@@ -350,6 +446,12 @@ class Game {
         this.cameraX = 0;
         this.score = 0;
         this.loadLevel(LEVEL_1);
+
+        // Safety check: ensure player exists
+        if (!this.player) {
+            console.warn("Player spawn point not found in level data. Spawning at default location.");
+            this.player = new Player(100, 300);
+        }
     }
 
     loadLevel(layout) {
@@ -371,10 +473,12 @@ class Game {
                     this.player = new Player(x, y);
                 } else if (char === 'E') {
                     this.enemies.push(new Enemy(x, y));
+                } else if (char === 'S') {
+                    this.enemies.push(new ShellEnemy(x, y));
                 }
             }
         }
-        this.goal = new Goal(1900, 360); // Adjusted goal position
+        this.goal = new Goal(3800, 320); // Corrected Y position to sit on ground (400 - 80)
     }
 
     reset() {
@@ -407,25 +511,43 @@ class Game {
         // todo: max width clamp
 
         // Update Enemies
-        this.enemies.forEach(enemy => enemy.update(this.blocks));
+        this.enemies.forEach(enemy => enemy.update(this.blocks, this.enemies));
 
         // Check Enemy Collisions
         const playerBounds = this.player.getBounds();
         for (const enemy of this.enemies) {
             const enemyBounds = enemy.getBounds();
             if (this.checkCollision(playerBounds, enemyBounds)) {
-                // Mario logic: jump on top to kill
-                const hitTop = this.player.vy > 0 && this.player.y < enemy.y;
+                // Improved stomp detection:
+                // Check if player was falling AND player's bottom is relatively high compared to enemy center
+
+                // Allow stomping if player's bottom is within the top 50% of the enemy
+                // and player is moving down or effectively stationary vertically (start of jump arc fallback)
+
+                const hitTop = this.player.vy > -5 && (this.player.y + this.player.height) < (enemy.y + enemy.height * 0.7);
 
                 if (hitTop) {
-                    // Kill enemy
-                    enemy.markedForDeletion = true;
+                    // Success Hit
                     this.player.vy = -8; // Bounce
                     this.score += 100;
+
+                    // Polymorphic handling
+                    if (enemy.hit) {
+                        const shouldDelete = enemy.hit();
+                        if (shouldDelete) enemy.markedForDeletion = true;
+                    } else {
+                        // Default behavior if hit method missing
+                        enemy.markedForDeletion = true;
+                    }
                 } else {
-                    // Die
-                    this.state = 'GAMEOVER';
-                    this.updateUI();
+                    if (enemy.isStunned) {
+                        // Safe to touch if stunned
+                        // Maybe kick it? For now, do nothing (pass through/push)
+                    } else {
+                        // Die
+                        this.state = 'GAMEOVER';
+                        this.updateUI();
+                    }
                 }
             }
         }
